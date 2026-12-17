@@ -1,134 +1,271 @@
 <script setup>
-import { RouterLink } from 'vue-router'
-import { ref } from 'vue'
+import { ref, reactive, computed, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import ProductCard from '@/components/ProductCard.vue'
+import {
+  CATEGORIES,
+  PRICE_RANGES,
+  SORT_OPTIONS,
+  SERVICE_TAGS,
+  filterProducts,
+  CATEGORY_MAP,
+} from '@/data/products'
 
-const bookImage = [
-  new URL('@/assets/images/book-1.png', import.meta.url).href,
-  new URL('@/assets/images/book-2.png', import.meta.url).href,
-  new URL('@/assets/images/book-3.png', import.meta.url).href,
-  new URL('@/assets/images/book-4.png', import.meta.url).href,
-  new URL('@/assets/images/book-5.png', import.meta.url).href,
-  new URL('@/assets/images/book-6.png', import.meta.url).href,
-  new URL('@/assets/images/book-7.png', import.meta.url).href,
-  new URL('@/assets/images/book-8.png', import.meta.url).href,
-  new URL('@/assets/images/book-9.png', import.meta.url).href,
-  new URL('@/assets/images/book-10.png', import.meta.url).href,
-]
-const category_list = ['文学小说', '生活', '文艺', '人文社科', '科技', '少儿教育', '音响/期刊']
-const press_list = [
-  '人民文学出版社',
-  '新华书店',
-  '中华书局',
-  '人民出版社',
-  '清华大学出版社',
-  '北京大学出版社',
-  '高等教育出版社',
-]
-const options_list = ['综合', '销量 ', '价格', '新品']
-const moreoption_list = ['百亿补贴', '国家补贴', '显示有货', '货到付款', '二手', '加急配送']
+const route = useRoute()
+const router = useRouter()
 
-// 高亮状态ref
-const activeCategory = ref(0)
-const activePress = ref(-1)
-const activeOption = ref(0)
+const PAGE_SIZE = 12
 
-// 更多选项多选
-const checkedMoreOptions = ref([])
+const filters = reactive({
+  keyword: '',
+  category: 'all',
+  price: 'all',
+  tags: [],
+  onlyStock: false,
+  sort: 'default',
+})
+
+const page = ref(1)
+
+// URL 为主导：头部搜索、分类导航、热销榜入口都会带 query 进来
+const readQuery = () => {
+  const { q = '', category = 'all', sort = 'default' } = route.query
+  filters.keyword = String(q)
+  filters.category = CATEGORIES.some((item) => item.key === category) ? String(category) : 'all'
+  filters.sort = SORT_OPTIONS.some((item) => item.key === sort) ? String(sort) : 'default'
+  page.value = 1
+}
+
+watch(() => route.query, readQuery, { immediate: true })
+
+const searchInput = ref('')
+watch(
+  () => filters.keyword,
+  (value) => {
+    searchInput.value = value
+  },
+  { immediate: true },
+)
+
+const results = computed(() => filterProducts(filters))
+
+const totalPages = computed(() => Math.max(1, Math.ceil(results.value.length / PAGE_SIZE)))
+
+const pageItems = computed(() => {
+  const start = (page.value - 1) * PAGE_SIZE
+  return results.value.slice(start, start + PAGE_SIZE)
+})
+
+watch(results, () => {
+  if (page.value > totalPages.value) page.value = 1
+})
+
+const pageNumbers = computed(() => {
+  const total = totalPages.value
+  if (total <= 7) return Array.from({ length: total }, (_, index) => index + 1)
+  const current = page.value
+  const pages = new Set([1, total, current, current - 1, current + 1])
+  return [...pages].filter((item) => item >= 1 && item <= total).sort((a, b) => a - b)
+})
+
+const pushQuery = () => {
+  const query = {}
+  if (filters.keyword) query.q = filters.keyword
+  if (filters.category !== 'all') query.category = filters.category
+  if (filters.sort !== 'default') query.sort = filters.sort
+  router.replace({ path: '/selective', query })
+}
+
+const setCategory = (key) => {
+  filters.category = key
+  pushQuery()
+}
+
+const setSort = (key) => {
+  filters.sort = key
+  pushQuery()
+}
+
+const submitKeyword = () => {
+  filters.keyword = searchInput.value.trim()
+  page.value = 1
+  pushQuery()
+}
+
+const clearKeyword = () => {
+  searchInput.value = ''
+  filters.keyword = ''
+  page.value = 1
+  pushQuery()
+}
+
+const setPrice = (key) => {
+  filters.price = key
+  page.value = 1
+}
+
+const toggleTag = (tag) => {
+  const index = filters.tags.indexOf(tag)
+  if (index >= 0) filters.tags.splice(index, 1)
+  else filters.tags.push(tag)
+  page.value = 1
+}
+
+const resetFilters = () => {
+  searchInput.value = ''
+  filters.keyword = ''
+  filters.category = 'all'
+  filters.price = 'all'
+  filters.tags = []
+  filters.onlyStock = false
+  filters.sort = 'default'
+  page.value = 1
+  pushQuery()
+}
+
+const activeCategoryLabel = computed(() => CATEGORY_MAP[filters.category] || '全部图书')
+const hasFilters = computed(
+  () =>
+    filters.keyword ||
+    filters.category !== 'all' ||
+    filters.price !== 'all' ||
+    filters.tags.length > 0 ||
+    filters.onlyStock,
+)
 </script>
 
 <template>
   <div class="selective-page">
-    <!--导航栏-->
-    <div class="selective-page-navbar">
-      <div class="selective-page-navbar-wrapper">
-        <h1 class="selective-page-navbar-wrapper-title-left">全部分类</h1>
-        <h1 class="selective-page-navbar-wrapper-title-right">
-          <router-link to="/">首页</router-link>
-        </h1>
-      </div>
-      <div class="selective-page-navbar-wrapper-divider"></div>
-    </div>
+    <div class="selective-container">
+      <!-- 面包屑 -->
+      <nav class="selective-crumb">
+        <router-link to="/">首页</router-link>
+        <span>/</span>
+        <span>{{ activeCategoryLabel }}</span>
+      </nav>
 
-    <!--筛选器-->
-    <div class="selective-page-filtrate">
-      <div class="selective-page-filtrate-category">
-        <div class="selective-page-filtrate-category-title">分类</div>
-        <ul class="selective-page-filtrate-category-list">
-          <li
-            v-for="(item, index) in category_list"
-            :key="index"
-            :class="{ active: activeCategory === index }"
-            @click="activeCategory = index"
-          >
-            {{ item }}
-          </li>
-        </ul>
-        <div class="selective-page-filtrate-category-actions">
-          <button class="selective-page-filtrate-category-actions-more-btn">更多</button>
-          <button class="selective-page-filtrate-category-actions-multi-btn">+多选</button>
-        </div>
-      </div>
-      <div class="selective-page-filtrate-press">
-        <div class="selective-page-filtrate-press-title">排序</div>
-        <ul class="selective-page-filtrate-press-list">
-          <li
-            v-for="(item, index) in press_list"
-            :key="index"
-            :class="{ active: activePress === index }"
-            @click="activePress = index"
-          >
-            {{ item }}
-          </li>
-        </ul>
-      </div>
-      <div class="selective-page-filtrate-options">
-        <div class="selective-page-filtrate-options-title">筛选</div>
-        <ul class="selective-page-filtrate-options-list">
-          <li
-            v-for="(item, index) in options_list"
-            :key="index"
-            :class="{ active: activeOption === index }"
-            @click="activeOption = index"
-          >
-            {{ item }}
-          </li>
-        </ul>
-      </div>
-      <div class="selective-page-filtrate-moreoption">
-        <div class="selective-page-filtrate-moreoption-title">更多选项</div>
-        <ul class="selective-page-filtrate-moreoption-list">
-          <li v-for="(item, index) in moreoption_list" :key="index">
-            <el-checkbox v-model="checkedMoreOptions" :label="item" style="color: #222" />
-          </li>
-        </ul>
-      </div>
-    </div>
+      <!-- 筛选面板 -->
+      <section class="selective-filter">
+        <form class="selective-search" @submit.prevent="submitKeyword">
+          <input
+            v-model="searchInput"
+            type="search"
+            placeholder="在当前结果中搜索书名、作者、出版社"
+          />
+          <button type="submit">搜索</button>
+        </form>
 
-    <!--书单选购-->
-    <div class="selective-page-commdity">
-      <div class="selective-page-commdity-item" v-for="(img, index) in bookImage" :key="index">
-        <img :src="img" alt="" />
-        <div class="selective-page-commdity-item-info">
-          <router-link to="/commoditydetail" style="text-decoration: none">
-            <div class="selective-page-commdity-item-info-title">测试样例-书本</div>
-            <div class="selective-page-commdity-item-info-desc">测试样例-书本介绍</div>
-            <div class="selective-page-commdity-item-info-price">￥19.99</div>
-            <div class="selective-page-commdity-item-info-saledata">
-              <div class="selective-page-commdity-item-info-order">
-                <div class="selective-page-commdity-item-info-order-amount">10+</div>
-                <div class="selective-page-commdity-item-info-order-text">购买</div>
-              </div>
-              <div class="selective-page-commdity-item-info-evaluate">
-                <div class="selective-page-commdity-item-info-evaluate-amount">1000+</div>
-                <div class="selective-page-commdity-item-info-evaluate-text">评价</div>
-              </div>
-              <div class="selective-page-commdity-item-info-reputation">
-                <div class="selective-page-commdity-item-info-reputation-amount">99%</div>
-                <div class="selective-page-commdity-item-info-reputation-text">好评</div>
-              </div>
-            </div>
-          </router-link>
+        <div v-if="filters.keyword" class="selective-keyword">
+          当前关键词：
+          <strong>{{ filters.keyword }}</strong>
+          <button type="button" @click="clearKeyword">清除</button>
         </div>
+
+        <div class="selective-row">
+          <span class="selective-row-label">分类</span>
+          <div class="selective-row-items">
+            <button
+              v-for="item in CATEGORIES"
+              :key="item.key"
+              type="button"
+              :class="{ active: filters.category === item.key }"
+              @click="setCategory(item.key)"
+            >
+              {{ item.label }}
+            </button>
+          </div>
+        </div>
+
+        <div class="selective-row">
+          <span class="selective-row-label">价格</span>
+          <div class="selective-row-items">
+            <button
+              v-for="item in PRICE_RANGES"
+              :key="item.key"
+              type="button"
+              :class="{ active: filters.price === item.key }"
+              @click="setPrice(item.key)"
+            >
+              {{ item.label }}
+            </button>
+          </div>
+        </div>
+
+        <div class="selective-row">
+          <span class="selective-row-label">服务</span>
+          <div class="selective-row-items">
+            <button
+              v-for="tag in SERVICE_TAGS"
+              :key="tag"
+              type="button"
+              :class="{ active: filters.tags.includes(tag) }"
+              @click="toggleTag(tag)"
+            >
+              {{ tag }}
+            </button>
+            <label class="selective-stock">
+              <input v-model="filters.onlyStock" type="checkbox" />
+              仅看有货
+            </label>
+          </div>
+        </div>
+
+        <div class="selective-row selective-row-sort">
+          <span class="selective-row-label">排序</span>
+          <div class="selective-row-items">
+            <button
+              v-for="item in SORT_OPTIONS"
+              :key="item.key"
+              type="button"
+              :class="{ active: filters.sort === item.key }"
+              @click="setSort(item.key)"
+            >
+              {{ item.label }}
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 结果统计 -->
+      <div class="selective-summary">
+        <p>
+          共 <strong>{{ results.length }}</strong> 件商品
+          <span v-if="filters.category !== 'all'">· {{ activeCategoryLabel }}</span>
+          <span v-if="filters.price !== 'all'">
+            · {{ PRICE_RANGES.find((item) => item.key === filters.price)?.label }}
+          </span>
+        </p>
+        <button v-if="hasFilters" type="button" class="selective-reset" @click="resetFilters">
+          重置筛选
+        </button>
+      </div>
+
+      <!-- 商品列表 -->
+      <div v-if="pageItems.length" class="selective-grid">
+        <ProductCard v-for="book in pageItems" :key="book.id" :product="book" />
+      </div>
+
+      <div v-else class="selective-empty">
+        <p>没有找到符合条件的图书</p>
+        <span>试试更换关键词，或放宽价格与标签条件</span>
+        <button type="button" @click="resetFilters">清除全部筛选</button>
+      </div>
+
+      <!-- 分页 -->
+      <div v-if="totalPages > 1" class="selective-pagination">
+        <button type="button" :disabled="page === 1" @click="page -= 1">上一页</button>
+        <template v-for="(num, index) in pageNumbers" :key="num">
+          <span
+            v-if="index > 0 && num - pageNumbers[index - 1] > 1"
+            class="selective-pagination-gap"
+          >
+            …
+          </span>
+          <button type="button" :class="{ active: page === num }" @click="page = num">
+            {{ num }}
+          </button>
+        </template>
+        <button type="button" :disabled="page === totalPages" @click="page += 1">下一页</button>
       </div>
     </div>
   </div>
@@ -136,204 +273,289 @@ const checkedMoreOptions = ref([])
 
 <style lang="scss" scoped>
 .selective-page {
-  width: 100%;
-  height: 700px;
-  overflow-x: hidden;
-  background: #f7f7f7;
-  .selective-page-navbar {
-    width: 100%;
-    padding: 20px 0;
-    .selective-page-navbar-wrapper {
-      width: 80%;
-      display: flex;
-      margin: 0 auto;
-      justify-content: space-between;
-    }
-    .selective-page-navbar-wrapper-title-left,
-    .selective-page-navbar-wrapper-title-right {
-      font-size: 24px;
-      font-weight: 600;
-      color: #222;
-    }
-    .selective-page-navbar-wrapper-title-right a {
-      color: #222;
-      text-decoration: none;
-      transition: 0.2s;
-      font-weight: 600;
-      &:hover {
-        color: #ff9800;
-      }
-    }
-    .selective-page-navbar-wrapper-divider {
-      width: 80%;
-      height: 1px;
-      background-color: #e0e0e0;
-      margin: 20px auto;
-      border: none;
+  background: var(--page-bg);
+  padding: 16px 0 40px;
+}
+
+.selective-container {
+  width: min(1200px, 94vw);
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.selective-crumb {
+  display: flex;
+  gap: 6px;
+  font-size: 13px;
+  color: #999;
+
+  a {
+    color: #999;
+    text-decoration: none;
+
+    &:hover {
+      color: var(--brand);
     }
   }
-  .selective-page-filtrate {
-    width: 80%;
-    height: 250px;
+}
+
+.selective-filter {
+  background: #fff;
+  border-radius: var(--radius);
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04);
+}
+
+.selective-search {
+  display: flex;
+  max-width: 560px;
+  height: 38px;
+  border: 1px solid #ddd;
+  border-radius: 6px;
+  overflow: hidden;
+
+  input {
+    flex: 1;
+    border: none;
+    outline: none;
+    padding: 0 12px;
+    font-size: 14px;
+  }
+
+  button {
+    border: none;
+    background: #222;
+    color: #fff;
+    padding: 0 20px;
+    font-size: 14px;
+    cursor: pointer;
+
+    &:hover {
+      background: var(--brand);
+    }
+  }
+}
+
+.selective-keyword {
+  font-size: 13px;
+  color: #666;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+
+  strong {
+    color: var(--brand);
+  }
+
+  button {
+    border: 1px solid #eee;
     background: #fff;
-    margin: 0 auto;
-    border-radius: 20px;
-    .selective-page-filtrate-category,
-    .selective-page-filtrate-press,
-    .selective-page-filtrate-options,
-    .selective-page-filtrate-moreoption {
-      width: 93%;
-      display: flex;
-      align-items: center;
-      padding: 30px 0 0 30px;
-      .selective-page-filtrate-category-title,
-      .selective-page-filtrate-press-title,
-      .selective-page-filtrate-options-title,
-      .selective-page-filtrate-moreoption-title {
-        color: #888;
-        font-size: 18px;
-        font-family: 'Courier New', Courier, monospace;
-        margin-right: 10px;
-        text-align: right;
-        font-weight: 550;
-      }
-      .selective-page-filtrate-category-list,
-      .selective-page-filtrate-press-list,
-      .selective-page-filtrate-options-list,
-      .selective-page-filtrate-moreoption-list {
-        font-weight: 550;
-        margin-left: 30px;
-        display: flex;
-        flex-wrap: wrap;
-        gap: 25px;
-        flex: 1;
-        li {
-          color: #222;
-          cursor: pointer;
-          transition: color 0.2s;
-          list-style: none;
-          font-family: 'Courier New', Courier, monospace;
-          &:hover {
-            color: #ff9800;
-          }
-          &.active {
-            color: #ff9800;
-            background: #fff;
-          }
-        }
-      }
-      .selective-page-filtrate-category-actions {
-        display: flex;
-        gap: 5px;
-        margin-left: 10px;
-        .selective-page-filtrate-category-actions-more-btn,
-        .selective-page-filtrate-category-actions-multi-btn {
-          border: 1px solid #ccc;
-          background: #fff;
-          color: #333;
-          padding: 2px 8px;
-          border-radius: 2px;
-          font-size: 14px;
-          cursor: pointer;
-          transition:
-            border 0.2s,
-            color 0.2s;
-          &:hover {
-            border-color: #1976d2;
-            color: #1976d2;
-          }
-        }
-      }
-    }
+    border-radius: 12px;
+    padding: 2px 10px;
+    font-size: 12px;
+    color: #888;
+    cursor: pointer;
   }
-  .selective-page-commdity {
-    width: 80%;
-    height: 100%;
-    margin: 20px auto;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 24px 18px;
-    justify-content: flex-start;
-    justify-content: space-between;
-    .selective-page-commdity-item {
-      width: 225px;
-      height: 320px;
-      border-radius: 12px;
-      transition: all 0.3s linear;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: flex-start;
-      cursor: pointer;
-      background: #fff;
-      &:hover {
-        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.13);
-        background: #fff;
-      }
-      img {
-        width: 150px;
-        height: 180px;
-        object-fit: cover;
-        border-radius: 8px;
-        margin-top: 15px;
-        background: #fff;
-        &:hover {
-          background: #fff;
-        }
-      }
-      .selective-page-commdity-item-info {
-        width: 100%;
-        padding: 10px 0 0 10px;
-        display: flex;
-        flex-direction: column;
-        align-items: flex-start;
-        margin-left: 20px;
-        .selective-page-commdity-item-info-title {
-          font-size: 18px;
-          font-weight: 550;
-          color: #222;
-        }
-        .selective-page-commdity-item-info-desc {
-          font-size: 14px;
-          font-weight: 500;
-          color: #888;
-          margin-bottom: 10px;
-        }
-        .selective-page-commdity-item-info-price {
-          font-size: 14px;
-          font-weight: bold;
-          color: #222;
-          margin-bottom: 20px;
-        }
-        .selective-page-commdity-item-info-saledata {
-          display: flex;
-          width: 100%;
-          flex-wrap: wrap;
-          gap: 10px 16px;
-          justify-content: flex-start;
-        }
-        .selective-page-commdity-item-info-order,
-        .selective-page-commdity-item-info-evaluate,
-        .selective-page-commdity-item-info-reputation {
-          font-size: 12px;
-          color: #00000080;
-          display: flex;
-          align-items: center;
-        }
-      }
+}
+
+.selective-row {
+  display: flex;
+  gap: 12px;
+  font-size: 13px;
+}
+
+.selective-row-sort {
+  border-top: 1px solid #f5f5f5;
+  padding-top: 12px;
+}
+
+.selective-row-label {
+  flex-shrink: 0;
+  width: 48px;
+  color: #999;
+  line-height: 28px;
+}
+
+.selective-row-items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+
+  button {
+    border: none;
+    background: none;
+    padding: 5px 10px;
+    border-radius: 4px;
+    font-size: 13px;
+    color: #444;
+    cursor: pointer;
+
+    &:hover {
+      color: var(--brand);
+    }
+
+    &.active {
+      background: var(--brand-light);
+      color: var(--brand);
+      font-weight: 600;
     }
   }
 }
 
-.selective-page-filtrate-category-list li.active,
-.selective-page-filtrate-press-list li.active,
-.selective-page-filtrate-options-list li.active {
-  color: #ff9800;
-  border-color: #ff9800;
-  background: #fff7e6;
+.selective-stock {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  color: #666;
+  margin-left: 6px;
+  cursor: pointer;
+
+  input {
+    accent-color: var(--brand);
+  }
 }
 
-.el-checkbox__input.is-checked + .el-checkbox__label {
-  color: #ff9800;
+.selective-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  color: #666;
+
+  strong {
+    color: var(--brand);
+    font-size: 15px;
+  }
+}
+
+.selective-reset {
+  border: 1px solid #eee;
+  background: #fff;
+  border-radius: 14px;
+  padding: 4px 14px;
+  font-size: 12px;
+  color: #777;
+  cursor: pointer;
+
+  &:hover {
+    border-color: var(--brand);
+    color: var(--brand);
+  }
+}
+
+.selective-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.selective-empty {
+  background: #fff;
+  border-radius: var(--radius);
+  padding: 60px 20px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+
+  p {
+    font-size: 17px;
+    color: #333;
+  }
+
+  span {
+    font-size: 13px;
+    color: #999;
+  }
+
+  button {
+    align-self: center;
+    margin-top: 8px;
+    border: none;
+    background: var(--brand);
+    color: #fff;
+    padding: 9px 22px;
+    border-radius: 18px;
+    font-size: 13px;
+    cursor: pointer;
+  }
+}
+
+.selective-pagination {
+  display: flex;
+  gap: 6px;
+  justify-content: center;
+  align-items: center;
+  padding-top: 6px;
+
+  button {
+    min-width: 34px;
+    height: 34px;
+    border: 1px solid #eee;
+    background: #fff;
+    border-radius: 6px;
+    font-size: 13px;
+    color: #555;
+    cursor: pointer;
+    padding: 0 10px;
+
+    &:hover:not(:disabled) {
+      border-color: var(--brand);
+      color: var(--brand);
+    }
+
+    &.active {
+      background: var(--brand);
+      border-color: var(--brand);
+      color: #fff;
+    }
+
+    &:disabled {
+      color: #ccc;
+      cursor: not-allowed;
+    }
+  }
+}
+
+.selective-pagination-gap {
+  color: #bbb;
+}
+
+@media (max-width: 1100px) {
+  .selective-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 900px) {
+  .selective-filter {
+    padding: 14px;
+  }
+
+  .selective-search {
+    max-width: none;
+  }
+
+  .selective-row {
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .selective-row-label {
+    width: auto;
+    line-height: 1.6;
+  }
+
+  .selective-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
 }
 </style>

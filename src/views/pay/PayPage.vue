@@ -1,477 +1,749 @@
 <script setup>
-import { useRoute } from 'vue-router'
-import { computed, ref, reactive } from 'vue'
-// 获取路由参数
-const route = useRoute()
+import { ref, computed, reactive } from 'vue'
+import { useRouter } from 'vue-router'
+import { useCartStore } from '@/stores/cart'
+import { useCheckoutStore } from '@/stores/checkout'
+import { useOrderStore } from '@/stores/order'
 
-// 商品信息（支持单商品）
-const product = computed(() => ({
-  name: route.query.name || '',
-  price: Number(route.query.price) || 0,
-  quantity: Number(route.query.quantity) || 1,
-  image: route.query.image || '',
-  total: Number(route.query.total) || 0,
-}))
+const router = useRouter()
+const cartStore = useCartStore()
+const checkoutStore = useCheckoutStore()
+const orderStore = useOrderStore()
 
-// 收货信息（可后续对接用户信息）
-const receiver = reactive({
-  name: '张三',
-  phone: '18125281804',
-  address: '北京市海淀区中关村大街1号',
+// 结算数据：优先取结算暂存（购物车选中 / 立即购买），刷新后回退购物车
+const items = computed(() => {
+  if (checkoutStore.getItems.length) return checkoutStore.getItems
+  return cartStore.getCart.map((item) => ({ ...item }))
 })
-const isEditing = ref(false)
-const tempAddressInfo = reactive({ ...receiver })
 
-// 编辑地址功能
+const mode = computed(() => (checkoutStore.getItems.length ? checkoutStore.mode : 'cart'))
+
+const receiver = reactive({
+  name: '李明',
+  phone: '13800138000',
+  address: '海南省 海口市 美兰区 人民大道 58 号',
+})
+
+const draft = reactive({ ...receiver })
+const editing = ref(false)
+const receiverError = ref('')
+
 const startEdit = () => {
-  tempAddressInfo.name = receiver.name
-  tempAddressInfo.phone = receiver.phone
-  tempAddressInfo.address = receiver.address
-  isEditing.value = true
+  Object.assign(draft, receiver)
+  editing.value = true
+  receiverError.value = ''
 }
+
 const cancelEdit = () => {
-  isEditing.value = false
-  tempAddressInfo.name = receiver.name
-  tempAddressInfo.phone = receiver.phone
-  tempAddressInfo.address = receiver.address
+  editing.value = false
+  receiverError.value = ''
 }
+
 const saveEdit = () => {
-  receiver.name = tempAddressInfo.name
-  receiver.phone = tempAddressInfo.phone
-  receiver.address = tempAddressInfo.address
-  isEditing.value = false
+  if (!draft.name.trim()) {
+    receiverError.value = '请填写收件人姓名'
+    return
+  }
+  if (!/^1\d{10}$/.test(draft.phone.trim())) {
+    receiverError.value = '请填写 11 位手机号'
+    return
+  }
+  if (draft.address.trim().length < 6) {
+    receiverError.value = '请填写详细收货地址'
+    return
+  }
+  Object.assign(receiver, draft)
+  editing.value = false
+  receiverError.value = ''
+  toast('收货信息已更新')
 }
 
-// 支付方式相关
-const radio1 = ref('') // 默认不选中
-const PayMyBalance = new URL('@/assets/images/pay-balance-icon.png', import.meta.url).href
-const PayGoole = new URL('@/assets/images/pay-google-icon.png', import.meta.url).href
-const PayUnionpay = new URL('@/assets/images/pay-unionpay-icon.png', import.meta.url).href
-const PayVisa = new URL('@/assets/images/pay-visa-icon.png', import.meta.url).href
-const PayWechat = new URL('@/assets/images/pay-wechat-icon.png', import.meta.url).href
-const PayZfb = new URL('@/assets/images/pay-zfb-icon.png', import.meta.url).href
-const PayOptionIcon = new URL('@/assets/images/pay-option-icon.png', import.meta.url).href
+// 配送方式：标准免费，次日达加 8 元
+const deliveryOptions = [
+  { key: 'standard', label: '标准配送', desc: '预计 3-5 天送达', fee: 0 },
+  { key: 'next', label: '次日达', desc: '今日 16:00 前付款，次日送达', fee: 8 },
+]
+const delivery = ref('standard')
+const deliveryFee = computed(
+  () => deliveryOptions.find((item) => item.key === delivery.value)?.fee || 0,
+)
 
-// 支付方式展开逻辑：只展开当前选中的卡片
-const isExpand = (val) => radio1.value === val
+// 支付方式
+const payMethods = [
+  { key: 'wechat', label: '微信支付', desc: '推荐使用，扫码即付', icon: '微' },
+  { key: 'alipay', label: '支付宝', desc: '支持花呗分期', icon: '支' },
+  { key: 'balance', label: '账户余额', desc: '余额 ￥0.00', icon: '余' },
+  { key: 'card', label: '银行卡', desc: '储蓄卡 / 信用卡', icon: '卡' },
+]
+const payMethod = ref('wechat')
+
+const goodsTotal = computed(
+  () =>
+    Math.round(items.value.reduce((sum, item) => sum + item.price * item.quantity, 0) * 100) / 100,
+)
+
+// 满 100 减 20、满 200 减 50，结算页自动展示可用优惠
+const autoDiscount = computed(() => {
+  if (goodsTotal.value >= 200) return 50
+  if (goodsTotal.value >= 100) return 20
+  return 0
+})
+
+const payable = computed(() =>
+  Math.max(0, Math.round((goodsTotal.value + deliveryFee.value - autoDiscount.value) * 100) / 100),
+)
+
+const totalCount = computed(() => items.value.reduce((sum, item) => sum + item.quantity, 0))
+
+const toastText = ref('')
+let toastTimer = null
+const toast = (message) => {
+  toastText.value = message
+  clearTimeout(toastTimer)
+  toastTimer = setTimeout(() => {
+    toastText.value = ''
+  }, 1800)
+}
+
+const submitting = ref(false)
+
+const submitOrder = () => {
+  if (!items.value.length) {
+    toast('没有可结算的商品')
+    return
+  }
+  if (!receiver.name || !receiver.phone || !receiver.address) {
+    startEdit()
+    receiverError.value = '请先完善收货信息'
+    return
+  }
+  if (submitting.value) return
+  submitting.value = true
+
+  const order = orderStore.createOrder({
+    items: items.value,
+    total: payable.value,
+    receiver: {
+      name: receiver.name,
+      phone: receiver.phone,
+      address: receiver.address,
+      delivery: deliveryOptions.find((item) => item.key === delivery.value)?.label,
+    },
+    payMethod: payMethods.find((item) => item.key === payMethod.value)?.label,
+  })
+
+  // 购物车下单：移除已结算商品；立即购买不影响购物车
+  if (mode.value === 'cart') {
+    cartStore.removeItems(items.value.map((item) => item.id))
+  }
+  checkoutStore.clear()
+
+  router.push({ path: '/personal-center', query: { tab: 'orders', created: order.id } })
+}
 </script>
 
 <template>
-  <div class="pay-page">
-    <div class="pay-page-card">
-      <!--订单支付标题模块-->
-      <div class="pay-page-card-title">订单支付</div>
-      <div class="pay-page-card-subtitle">请完成支付以确认订单</div>
-      <!--订单信息模块-->
-      <div class="pay-page-card-title pay-page-card-title-section pay-page-card-title-flex">
-        订单信息
-      </div>
-      <div class="pay-page-card-divider"></div>
-      <div class="pay-page-card-order-info">
-        <div class="pay-page-card-order-info-number">
-          <div class="pay-page-card-order-info-number-title">订单编号</div>
-          <div class="pay-page-card-order-info-number-value">202503252399</div>
-        </div>
-        <div class="pay-page-card-order-info-time">
-          <div class="pay-page-card-order-info-time-title">下单时间</div>
-          <div class="pay-page-card-order-info-time-value">2025-09-03 14:30</div>
-        </div>
-      </div>
-      <!--商品信息模块-->
-      <div class="pay-page-card-commodity-info">
-        <div class="pay-page-card-order-info-row">
-          <img :src="product.image" class="pay-page-card-order-info-img" />
-          <div class="pay-page-card-order-info-row-part1">
-            <span class="pay-page-card-order-info-value">名字{{ product.name }}</span>
-            <span class="pay-page-card-order-info-value">￥{{ product.price.toFixed(2) }}</span>
+  <div class="checkout-page">
+    <div class="checkout-container">
+      <nav class="checkout-crumb">
+        <router-link to="/cart">购物车</router-link>
+        <span>/</span>
+        <span>确认订单</span>
+      </nav>
+
+      <!-- 空结算 -->
+      <section v-if="!items.length" class="checkout-empty">
+        <h2>没有待结算的商品</h2>
+        <p>先从购物车勾选商品，或在商品页点「立即购买」。</p>
+        <router-link to="/selective" class="checkout-empty-btn">去挑书</router-link>
+      </section>
+
+      <template v-else>
+        <!-- 收货信息 -->
+        <section class="checkout-card">
+          <div class="checkout-card-head">
+            <h2>收货信息</h2>
+            <button v-if="!editing" type="button" class="checkout-link-btn" @click="startEdit">
+              修改
+            </button>
           </div>
-        </div>
-        <div class="pay-page-card-order-info-row">
-          <span class="pay-page-card-order-info-value">数量：{{ product.quantity }}</span>
-        </div>
-        <div class="pay-page-card-order-info-row">
-          <span class="pay-page-card-order-info-value pay-page-card-order-info-total"
-            >￥{{ (product.price * product.quantity).toFixed(2) }}</span
-          >
-        </div>
-      </div>
-      <!--收货信息模块-->
-      <div
-        class="pay-page-card-title pay-page-card-title-section pay-page-card-title-flex"
-        style="margin-top: 32px"
-      >
-        <span>收货信息</span>
-        <button v-if="!isEditing" class="pay-page-card-edit-btn" @click="startEdit">
-          编辑信息
-        </button>
-        <template v-else>
-          <button class="pay-page-card-edit-btn" @click="saveEdit">保存</button>
-          <button class="pay-page-card-cancel-btn" @click="cancelEdit">取消</button>
-        </template>
-      </div>
-      <div class="pay-page-card-divider"></div>
-      <transition name="pay-page-info-expand">
-        <div class="pay-page-card-receiver-info" v-show="true" :class="{ expand: isEditing }">
-          <template v-if="!isEditing">
-            <div class="pay-page-card-receiver-info-row">
-              <span class="pay-page-card-receiver-info-label">收货人</span>
-              <span class="pay-page-card-receiver-info-value">{{ receiver.name }}</span>
-            </div>
-            <div class="pay-page-card-receiver-info-row">
-              <span class="pay-page-card-receiver-info-label">联系电话</span>
-              <span class="pay-page-card-receiver-info-value">{{ receiver.phone }}</span>
-            </div>
-            <div class="pay-page-card-receiver-info-row">
-              <span class="pay-page-card-receiver-info-label">收货地址</span>
-              <span class="pay-page-card-receiver-info-value">{{ receiver.address }}</span>
-            </div>
-          </template>
-          <template v-else>
-            <div class="pay-page-card-receiver-info-row">
-              <span class="pay-page-card-receiver-info-label">收货人</span>
-              <input class="pay-page-card-receiver-info-input" v-model="tempAddressInfo.name" />
-            </div>
-            <div class="pay-page-card-receiver-info-row">
-              <span class="pay-page-card-receiver-info-label">联系电话</span>
-              <input class="pay-page-card-receiver-info-input" v-model="tempAddressInfo.phone" />
-            </div>
-            <div class="pay-page-card-receiver-info-row">
-              <span class="pay-page-card-receiver-info-label">收货地址</span>
-              <input class="pay-page-card-receiver-info-input" v-model="tempAddressInfo.address" />
-            </div>
-          </template>
-        </div>
-      </transition>
-      <!--支付方式模块---->
-      <div class="pay-page-card-title pay-page-card-title-section" style="margin-top: 32px">
-        支付方式
-      </div>
-      <div class="pay-page-card-divider"></div>
-      <div class="pay-page-card-pay-info">
-        <div class="pay-page-card-pay-info-row">
-          <span class="pay-page-card-receiver-info-label">选择支付方式</span>
-        </div>
-        <el-radio-group v-model="radio1">
-          <!--余额支付-->
-          <div class="pay-page-card-pay-info-way" :class="{ active: isExpand('1') }">
-            <el-radio value="1" size="large"></el-radio>
-            <div class="pay-page-card-pay-info-icon">
-              <img :src="PayMyBalance" alt="" />
-            </div>
-            <div class="pay-page-card-pay-info-title">余额</div>
+
+          <div v-if="!editing" class="checkout-receiver">
+            <p>
+              <strong>{{ receiver.name }}</strong>
+              <span>{{ receiver.phone }}</span>
+            </p>
+            <p class="checkout-receiver-address">{{ receiver.address }}</p>
           </div>
-          <div class="pay-page-card-pay-info-way-detail" v-if="isExpand('1')">
-            <div class="pay-page-card-pay-info-way-detail-title">
-              您将被转到您的支付提供商界面，完成本次购买。<br />
-              <img :src="PayOptionIcon" alt="支付平台" style="height: 32px; margin: 10px 0" />
-              <div style="margin-top: 10px">
-                付款由 Nuvei 支持
-                <a href="#" style="margin: 0 8px">条款和条件</a>|
-                <a href="#">隐私政策</a>
+
+          <form v-else class="checkout-receiver-form" @submit.prevent="saveEdit">
+            <div class="checkout-field-row">
+              <label class="checkout-field">
+                <span>收件人</span>
+                <input v-model="draft.name" type="text" placeholder="姓名" />
+              </label>
+              <label class="checkout-field">
+                <span>手机号</span>
+                <input v-model="draft.phone" type="text" maxlength="11" placeholder="11 位手机号" />
+              </label>
+            </div>
+            <label class="checkout-field">
+              <span>详细地址</span>
+              <input v-model="draft.address" type="text" placeholder="省 / 市 / 区 / 街道门牌" />
+            </label>
+            <p v-if="receiverError" class="checkout-error">{{ receiverError }}</p>
+            <div class="checkout-form-actions">
+              <button type="submit" class="checkout-btn-primary">保存</button>
+              <button type="button" class="checkout-btn-ghost" @click="cancelEdit">取消</button>
+            </div>
+          </form>
+        </section>
+
+        <!-- 配送方式 -->
+        <section class="checkout-card">
+          <div class="checkout-card-head">
+            <h2>配送方式</h2>
+          </div>
+          <div class="checkout-options">
+            <button
+              v-for="option in deliveryOptions"
+              :key="option.key"
+              type="button"
+              class="checkout-option"
+              :class="{ active: delivery === option.key }"
+              @click="delivery = option.key"
+            >
+              <span class="checkout-option-label">{{ option.label }}</span>
+              <span class="checkout-option-desc">{{ option.desc }}</span>
+              <span class="checkout-option-fee">
+                {{ option.fee ? `+￥${option.fee}` : '免运费' }}
+              </span>
+            </button>
+          </div>
+        </section>
+
+        <!-- 商品清单 -->
+        <section class="checkout-card">
+          <div class="checkout-card-head">
+            <h2>商品清单</h2>
+            <span class="checkout-muted">共 {{ totalCount }} 件</span>
+          </div>
+          <ul class="checkout-items">
+            <li v-for="item in items" :key="item.id">
+              <img :src="item.cover" :alt="item.title" loading="lazy" />
+              <div class="checkout-item-info">
+                <p>{{ item.title }}</p>
+                <span>￥{{ item.price.toFixed(2) }} × {{ item.quantity }}</span>
               </div>
-            </div>
+              <strong>￥{{ (item.price * item.quantity).toFixed(2) }}</strong>
+            </li>
+          </ul>
+        </section>
+
+        <!-- 支付方式 -->
+        <section class="checkout-card">
+          <div class="checkout-card-head">
+            <h2>支付方式</h2>
           </div>
-          <!--谷歌支付-->
-          <div class="pay-page-card-pay-info-way" :class="{ active: isExpand('2') }">
-            <el-radio value="2" size="large"></el-radio>
-            <div class="pay-page-card-pay-info-icon"><img :src="PayGoole" alt="" /></div>
-            <div class="pay-page-card-pay-info-title">谷歌</div>
+          <div class="checkout-pay-grid">
+            <button
+              v-for="method in payMethods"
+              :key="method.key"
+              type="button"
+              class="checkout-pay"
+              :class="{ active: payMethod === method.key }"
+              @click="payMethod = method.key"
+            >
+              <span class="checkout-pay-icon">{{ method.icon }}</span>
+              <span class="checkout-pay-info">
+                <strong>{{ method.label }}</strong>
+                <em>{{ method.desc }}</em>
+              </span>
+            </button>
           </div>
-          <div class="pay-page-card-pay-info-way-detail" v-if="isExpand('2')">
-            <div class="pay-page-card-pay-info-way-detail-title">
-              您将被转到您的支付提供商界面，完成本次购买。<br />
-              <img :src="PayOptionIcon" alt="支付平台" style="height: 32px; margin: 10px 0" />
-              <div style="margin-top: 10px">
-                付款由 Nuvei 支持
-                <a href="#" style="margin: 0 8px">条款和条件</a>|
-                <a href="#">隐私政策</a>
-              </div>
-            </div>
+        </section>
+
+        <!-- 金额与提交 -->
+        <section class="checkout-summary">
+          <div class="checkout-summary-lines">
+            <p>
+              <span>商品金额</span><span>￥{{ goodsTotal.toFixed(2) }}</span>
+            </p>
+            <p>
+              <span>运费</span
+              ><span>{{ deliveryFee ? `￥${deliveryFee.toFixed(2)}` : '免运费' }}</span>
+            </p>
+            <p v-if="autoDiscount">
+              <span>满减优惠</span
+              ><span class="checkout-discount">-￥{{ autoDiscount.toFixed(2) }}</span>
+            </p>
           </div>
-          <!--银联支付-->
-          <div class="pay-page-card-pay-info-way" :class="{ active: isExpand('3') }">
-            <el-radio value="3" size="large"></el-radio>
-            <div class="pay-page-card-pay-info-icon"><img :src="PayUnionpay" alt="" /></div>
-            <div class="pay-page-card-pay-info-title">银联</div>
+          <div class="checkout-summary-total">
+            <p>
+              应付金额：<strong>￥{{ payable.toFixed(2) }}</strong>
+            </p>
+            <p class="checkout-summary-tip">点击提交即同意《图书商城购买条款》</p>
           </div>
-          <div class="pay-page-card-pay-info-way-detail" v-if="isExpand('3')">
-            <div class="pay-page-card-pay-info-way-detail-title">
-              您将被转到您的支付提供商界面，完成本次购买。<br />
-              <img :src="PayOptionIcon" alt="支付平台" style="height: 32px; margin: 10px 0" />
-              <div style="margin-top: 10px">
-                付款由 Nuvei 支持
-                <a href="#" style="margin: 0 8px">条款和条件</a>|
-                <a href="#">隐私政策</a>
-              </div>
-            </div>
-          </div>
-          <!--VISA支付-->
-          <div class="pay-page-card-pay-info-way" :class="{ active: isExpand('4') }">
-            <el-radio value="4" size="large"></el-radio>
-            <div class="pay-page-card-pay-info-icon"><img :src="PayVisa" alt="" /></div>
-            <div class="pay-page-card-pay-info-title">VISA</div>
-          </div>
-          <div class="pay-page-card-pay-info-way-detail" v-if="isExpand('4')">
-            <div class="pay-page-card-pay-info-way-detail-title">
-              您将被转到您的支付提供商界面，完成本次购买。<br />
-              <img :src="PayOptionIcon" alt="支付平台" style="height: 32px; margin: 10px 0" />
-              <div style="margin-top: 10px">
-                付款由 Nuvei 支持
-                <a href="#" style="margin: 0 8px">条款和条件</a>|
-                <a href="#">隐私政策</a>
-              </div>
-            </div>
-          </div>
-          <!--微信支付-->
-          <div class="pay-page-card-pay-info-way" :class="{ active: isExpand('5') }">
-            <el-radio value="5" size="large"></el-radio>
-            <div class="pay-page-card-pay-info-icon"><img :src="PayWechat" alt="" /></div>
-            <div class="pay-page-card-pay-info-title">微信</div>
-          </div>
-          <div class="pay-page-card-pay-info-way-detail" v-if="isExpand('5')">
-            <div class="pay-page-card-pay-info-way-detail-title">
-              您将被转到您的支付提供商界面，完成本次购买。<br />
-              <img :src="PayOptionIcon" alt="支付平台" style="height: 32px; margin: 10px 0" />
-              <div style="margin-top: 10px">
-                付款由 Nuvei 支持
-                <a href="#" style="margin: 0 8px">条款和条件</a>|
-                <a href="#">隐私政策</a>
-              </div>
-            </div>
-          </div>
-          <!--支付宝支付-->
-          <div class="pay-page-card-pay-info-way" :class="{ active: isExpand('6') }">
-            <el-radio value="6" size="large"></el-radio>
-            <div class="pay-page-card-pay-info-icon"><img :src="PayZfb" alt="" /></div>
-            <div class="pay-page-card-pay-info-title">支付宝</div>
-          </div>
-          <div class="pay-page-card-pay-info-way-detail" v-if="isExpand('6')">
-            <div class="pay-page-card-pay-info-way-detail-title">
-              您将被转到您的支付提供商界面，完成本次购买。<br />
-              <img :src="PayOptionIcon" alt="支付平台" style="height: 32px; margin: 10px 0" />
-              <div style="margin-top: 10px">
-                付款由 Nuvei 支持
-                <a href="#" style="margin: 0 8px">条款和条件</a>|
-                <a href="#">隐私政策</a>
-              </div>
-            </div>
-          </div>
-        </el-radio-group>
-      </div>
+          <button type="button" class="checkout-submit" :disabled="submitting" @click="submitOrder">
+            {{ submitting ? '提交中…' : '提交订单' }}
+          </button>
+        </section>
+      </template>
     </div>
+
+    <transition name="toast">
+      <div v-if="toastText" class="checkout-toast">{{ toastText }}</div>
+    </transition>
   </div>
 </template>
 
-<style scoped lang="scss">
-.pay-page {
-  width: 98vw;
-  min-height: 100vh;
-  background: #f7f7f7;
+<style lang="scss" scoped>
+.checkout-page {
+  background: var(--page-bg);
+  padding: 16px 0 40px;
+}
+
+.checkout-container {
+  width: min(1000px, 94vw);
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.checkout-crumb {
+  display: flex;
+  gap: 6px;
+  font-size: 13px;
+  color: #999;
+
+  a {
+    color: #999;
+    text-decoration: none;
+
+    &:hover {
+      color: var(--brand);
+    }
+  }
+}
+
+.checkout-empty {
+  background: #fff;
+  border-radius: var(--radius);
+  padding: 64px 20px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+
+  h2 {
+    font-size: 18px;
+    color: #333;
+  }
+
+  p {
+    font-size: 13px;
+    color: #999;
+  }
+}
+
+.checkout-empty-btn {
+  align-self: center;
+  margin-top: 8px;
+  background: var(--brand);
+  color: #fff;
+  text-decoration: none;
+  padding: 10px 26px;
+  border-radius: 20px;
+  font-size: 14px;
+}
+
+.checkout-card {
+  background: #fff;
+  border-radius: var(--radius);
+  padding: 20px 22px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04);
+}
+
+.checkout-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+
+  h2 {
+    font-size: 16px;
+    color: #222;
+  }
+}
+
+.checkout-link-btn {
+  border: none;
+  background: none;
+  color: var(--brand);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.checkout-muted {
+  font-size: 12px;
+  color: #999;
+}
+
+.checkout-receiver {
+  p {
+    display: flex;
+    gap: 14px;
+    font-size: 14px;
+    color: #333;
+    align-items: center;
+  }
+
+  strong {
+    font-size: 16px;
+  }
+}
+
+.checkout-receiver-address {
+  margin-top: 8px;
+  color: #666;
+  font-size: 13px;
+}
+
+.checkout-receiver-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.checkout-field-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.checkout-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  color: #777;
+
+  input {
+    height: 38px;
+    border: 1px solid #e5e5e5;
+    border-radius: 6px;
+    padding: 0 12px;
+    font-size: 14px;
+    outline: none;
+
+    &:focus {
+      border-color: var(--brand);
+    }
+  }
+}
+
+.checkout-error {
+  font-size: 12px;
+  color: #e5433c;
+}
+
+.checkout-form-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.checkout-btn-primary {
+  border: none;
+  background: var(--brand);
+  color: #fff;
+  border-radius: 16px;
+  padding: 8px 22px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.checkout-btn-ghost {
+  border: 1px solid #eee;
+  background: #fff;
+  color: #777;
+  border-radius: 16px;
+  padding: 8px 22px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.checkout-options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.checkout-option {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: flex-start;
+  border: 1px solid #eee;
+  background: #fff;
+  border-radius: 8px;
+  padding: 12px 16px;
+  cursor: pointer;
+  text-align: left;
+  position: relative;
+
+  &.active {
+    border-color: var(--brand);
+    background: var(--brand-light);
+  }
+}
+
+.checkout-option-label {
+  font-size: 14px;
+  color: #222;
+  font-weight: 600;
+}
+
+.checkout-option-desc {
+  font-size: 12px;
+  color: #999;
+}
+
+.checkout-option-fee {
+  position: absolute;
+  right: 14px;
+  top: 14px;
+  font-size: 12px;
+  color: var(--brand);
+}
+
+.checkout-items {
+  list-style: none;
+
+  li {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 10px 0;
+    border-bottom: 1px solid #f7f7f7;
+
+    &:last-child {
+      border-bottom: none;
+    }
+
+    img {
+      width: 54px;
+      height: 54px;
+      object-fit: contain;
+      background: #fafafa;
+      border-radius: 5px;
+      padding: 4px;
+    }
+
+    strong {
+      margin-left: auto;
+      color: var(--brand);
+      font-size: 15px;
+    }
+  }
+}
+
+.checkout-item-info {
+  min-width: 0;
+
+  p {
+    font-size: 14px;
+    color: #333;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  span {
+    font-size: 12px;
+    color: #999;
+  }
+}
+
+.checkout-pay-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.checkout-pay {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid #eee;
+  border-radius: 8px;
+  background: #fff;
+  padding: 12px;
+  cursor: pointer;
+  text-align: left;
+
+  &.active {
+    border-color: var(--brand);
+    background: var(--brand-light);
+  }
+}
+
+.checkout-pay-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: #222;
+  color: #fff;
+  font-size: 13px;
   display: flex;
   align-items: center;
   justify-content: center;
-  .pay-page-card {
-    background: #fff;
-    border-radius: 16px;
-    box-shadow: 0 2px 12px rgba(0, 0, 0, 0.06);
-    width: 700px;
-    padding: 36px 40px 40px 40px;
-    margin: 40px 0;
-    .pay-page-card-title {
-      font-size: 32px;
-      font-weight: bold;
-      text-align: center;
-      margin-bottom: 8px;
-      &.pay-page-card-title-section {
-        font-size: 22px;
-        font-weight: bold;
-        text-align: left;
-        margin-bottom: 18px;
-        margin-top: 24px;
-      }
-      &.pay-page-card-title-flex {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-      }
-    }
-    .pay-page-card-edit-btn {
-      margin-left: auto;
-      background: #222;
-      color: #fff;
-      border: none;
-      border-radius: 8px;
-      padding: 6px 18px;
-      font-size: 15px;
-      font-weight: 550;
-      cursor: pointer;
-      transition: background 0.2s;
-      &:hover {
-        background: #ff9800;
-        color: #222;
-      }
-    }
-    .pay-page-card-cancel-btn {
-      margin-left: 10px;
-      background: #fff;
-      color: #222;
-      border: 1px solid #e0e0e0;
-      border-radius: 8px;
-      padding: 6px 18px;
-      font-size: 15px;
-      font-weight: 550;
-      cursor: pointer;
-      transition: background 0.2s;
-      &:hover {
-        background: #eee;
-        color: #ff9800;
-      }
-    }
-    .pay-page-card-subtitle {
-      color: #6b7280;
-      text-align: center;
-      margin-bottom: 32px;
-      font-size: 18px;
-    }
-    .pay-page-card-divider {
-      width: 100%;
-      height: 1px;
-      background: #ececec;
-      margin-bottom: 18px;
-    }
-    .pay-page-card-order-info {
-      display: flex;
-      font-size: 18px;
-      justify-content: space-between;
-      .pay-page-card-order-info-number,
-      .pay-page-card-order-info-time {
-        .pay-page-card-order-info-number-title,
-        .pay-page-card-order-info-time-title {
-          color: #6b7280;
-        }
-      }
-    }
-    /* 订单信息模块 */
-    .pay-page-card-commodity-info {
-      display: flex;
-      font-size: 18px;
-      background: #f7f7f7;
-      margin-top: 20px;
-      border-radius: 8px;
-      justify-content: space-between;
-      .pay-page-card-order-info-row {
-        display: flex;
-        align-items: center;
-        margin-bottom: 14px;
-        .pay-page-card-order-info-row-part1 {
-          display: grid;
-        }
-        .pay-page-card-order-info-value {
-          color: #444;
-          margin-left: 16px;
-        }
-        .pay-page-card-order-info-img {
-          width: 56px;
-          height: 76px;
-          object-fit: cover;
-          border-radius: 6px;
-          margin-left: 16px;
-          margin-top: 16px;
-          background: #fff;
-          border: 1px solid #eee;
-        }
-        .pay-page-card-order-info-total {
-          color: #ff0f23;
-          font-size: 20px;
-          font-weight: bold;
-          margin-right: 30px;
-        }
-      }
-    }
-    /* 收货信息模块 */
-    .pay-page-card-receiver-info {
-      font-size: 17px;
-      .pay-page-card-receiver-info-row {
-        display: flex;
-        align-items: center;
-        margin-bottom: 10px;
-        .pay-page-card-receiver-info-label {
-          color: #6b7280;
-          font-weight: 500;
-          min-width: 90px;
-        }
-        .pay-page-card-receiver-info-value {
-          color: #222;
-          margin-left: 16px;
-        }
-        .pay-page-card-receiver-info-input {
-          margin-left: 16px;
-          padding: 6px 12px;
-          border: 1px solid #e0e0e0;
-          border-radius: 8px;
-          font-size: 16px;
-          color: #222;
-          outline: none;
-          transition: border-color 0.2s;
-          &:focus {
-            border-color: #ff9800;
-          }
-        }
-      }
-    }
-    // 支付方式模块
-    .pay-page-card-pay-info {
-      :deep(.el-radio__inner) {
-        width: 22px;
-        height: 22px;
-      }
-      .pay-page-card-pay-info-row {
-        color: #6b7280;
-        font-weight: 500;
-        min-width: 90px;
-      }
-      .pay-page-card-pay-info-way {
-        align-items: center;
-        display: flex;
-        width: 100%;
-        height: 70px;
-        border-radius: 10px;
-        background: #f7f7f7;
-        margin-bottom: 15px;
-        padding-left: 30px;
-        .pay-page-card-pay-info-title {
-          font-size: 18px;
-          margin-left: 15px;
-        }
-        .pay-page-card-pay-info-icon {
-          width: 50px;
-          height: 50px;
-          border-radius: 8px;
-          img {
-            justify-content: center;
-            align-items: center;
-          }
-        }
-        &.active {
-          color: #ff9800;
-          border-color: #ff9800;
-          background: #fff7e6;
-        }
-      }
-      .pay-page-card-pay-info-way-detail {
-        width: 100%;
-        border: 1px solid #eee;
-        border-radius: 8px;
-        background-color: #fafafa;
-        height: 200px;
-        margin-bottom: 15px;
+  flex-shrink: 0;
+}
 
-        .pay-page-card-pay-info-way-detail-title {
-          width: 100%;
-          height: 100%;
-        }
-      }
-    }
+.checkout-pay-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+
+  strong {
+    font-size: 13px;
+    color: #222;
+  }
+
+  em {
+    font-style: normal;
+    font-size: 11px;
+    color: #999;
+  }
+}
+
+.checkout-summary {
+  background: #fff;
+  border-radius: var(--radius);
+  padding: 18px 22px;
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  flex-wrap: wrap;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04);
+}
+
+.checkout-summary-lines {
+  font-size: 13px;
+  color: #777;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 180px;
+
+  p {
+    display: flex;
+    justify-content: space-between;
+    gap: 24px;
+  }
+}
+
+.checkout-discount {
+  color: #2f9e44;
+}
+
+.checkout-summary-total {
+  margin-left: auto;
+  text-align: right;
+
+  p {
+    font-size: 13px;
+    color: #777;
+  }
+
+  strong {
+    color: var(--brand);
+    font-size: 26px;
+  }
+}
+
+.checkout-summary-tip {
+  font-size: 11px;
+  color: #aaa;
+  margin-top: 4px;
+}
+
+.checkout-submit {
+  height: 46px;
+  padding: 0 40px;
+  border: none;
+  border-radius: 6px;
+  background: var(--brand);
+  color: #fff;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+
+  &:hover:not(:disabled) {
+    background: #ff7000;
+  }
+
+  &:disabled {
+    background: #ddd;
+    cursor: not-allowed;
+  }
+}
+
+.checkout-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 40px;
+  transform: translateX(-50%);
+  background: rgba(34, 34, 34, 0.88);
+  color: #fff;
+  font-size: 13px;
+  padding: 10px 20px;
+  border-radius: 22px;
+  z-index: 200;
+}
+
+.toast-enter-active,
+.toast-leave-active {
+  transition: opacity 0.2s;
+}
+
+.toast-enter-from,
+.toast-leave-to {
+  opacity: 0;
+}
+
+@media (max-width: 900px) {
+  .checkout-card {
+    padding: 16px;
+  }
+
+  .checkout-field-row,
+  .checkout-options {
+    grid-template-columns: 1fr;
+  }
+
+  .checkout-pay-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .checkout-summary {
+    padding: 14px 16px;
+    gap: 12px;
+  }
+
+  .checkout-summary-total {
+    margin-left: 0;
+    text-align: left;
+  }
+
+  .checkout-summary-total strong {
+    font-size: 22px;
+  }
+
+  .checkout-submit {
+    width: 100%;
+    padding: 0;
   }
 }
 </style>

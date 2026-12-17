@@ -1,739 +1,750 @@
 <script setup>
-import { ref, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import { useRouter } from 'vue-router'
+import ProductCard from '@/components/ProductCard.vue'
+import { bannerImages } from '@/assets/images'
+import {
+  CATEGORIES,
+  flashProducts,
+  recommendProducts,
+  products,
+  CATEGORY_MAP,
+} from '@/data/products'
 
-const searchText = ref('')
+const router = useRouter()
 
-// ================== 神秘功能：搜索建议词 ==================
-const suggestions = ref([
-  '老人与海',
-  '三国演义',
-  '红楼梦',
-  '科学快报',
-  '英语周报',
-  '数学教科书',
-  '高等数学',
-])
-const showSuggestions = ref(false)
-const filteredSuggestions = ref([])
+// ===== 轮播 =====
+const bannerIndex = ref(0)
+let bannerTimer = null
 
-const onInput = () => {
-  if (searchText.value.trim() === '') {
-    showSuggestions.value = false
-    filteredSuggestions.value = []
-    return
-  }
-  filteredSuggestions.value = suggestions.value.filter((item) => item.includes(searchText.value))
-  showSuggestions.value = filteredSuggestions.value.length > 0
-}
-const onFocus = () => {
-  if (searchText.value.trim() === '') {
-    filteredSuggestions.value = suggestions.value.slice()
-    showSuggestions.value = true
-  } else {
-    onInput()
-  }
-}
-const onBlur = () => {
-  setTimeout(() => {
-    showSuggestions.value = false
-  }, 100) // 延迟隐藏，便于点击
-}
-const selectSuggestion = (item) => {
-  searchText.value = item
-  showSuggestions.value = false
-}
-
-const carouselImages = [
-  new URL('@/assets/images/picture01.jpg', import.meta.url).href,
-  new URL('@/assets/images/picture02.jpg', import.meta.url).href,
-  new URL('@/assets/images/picture03.jpg', import.meta.url).href,
+const banners = [
+  {
+    image: bannerImages[0],
+    title: '开学季 · 全场满 100 减 20',
+    desc: '教材教辅 / 计算机 / 文学经典',
+    keyword: '算法',
+  },
+  {
+    image: bannerImages[1],
+    title: '经典文学专场 · 低至 5 折',
+    desc: '余华、马尔克斯、钱钟书代表作',
+    keyword: '文学',
+  },
+  {
+    image: bannerImages[2],
+    title: '亲子共读 · 少儿好书 3 件 9 折',
+    desc: '绘本、科普、成长故事精选',
+    keyword: '小王子',
+  },
 ]
-const carouselIndex = ref(0)
-let carouselTimer = null
 
-const nextSlide = () => {
-  carouselIndex.value = (carouselIndex.value + 1) % carouselImages.length
+const currentBanner = computed(() => banners[bannerIndex.value])
+
+const goBanner = () => {
+  router.push({ path: '/selective', query: { q: currentBanner.value.keyword } })
 }
 
-const startCarousel = () => {
-  carouselTimer = setInterval(() => {
-    nextSlide()
-  }, 2000)
+const nextBanner = () => {
+  bannerIndex.value = (bannerIndex.value + 1) % banners.length
 }
-const stopCarousel = () => {
-  if (carouselTimer) clearInterval(carouselTimer)
+
+const startBanner = () => {
+  bannerTimer = setInterval(nextBanner, 4500)
 }
+
+// ===== 限时特惠倒计时（真实计时，结束归零） =====
+const secondsLeft = ref(2 * 3600 + 18 * 60 + 36)
+let countdownTimer = null
+
+const countdown = computed(() => {
+  const total = Math.max(0, secondsLeft.value)
+  const h = String(Math.floor(total / 3600)).padStart(2, '0')
+  const m = String(Math.floor((total % 3600) / 60)).padStart(2, '0')
+  const s = String(total % 60).padStart(2, '0')
+  return [h, m, s]
+})
 
 onMounted(() => {
-  startCarousel()
+  startBanner()
+  countdownTimer = setInterval(() => {
+    secondsLeft.value = Math.max(0, secondsLeft.value - 1)
+  }, 1000)
 })
+
 onBeforeUnmount(() => {
-  stopCarousel()
+  clearInterval(bannerTimer)
+  clearInterval(countdownTimer)
 })
 
-const categories = ['文学小说', '生活', '文艺', '人文社科', '科技', '少儿教育', '音响/期刊']
+// ===== 分类快捷入口（取每个分类销量最高的一本做代表） =====
+const categoryEntries = CATEGORIES.filter((item) => item.key !== 'all').map((item) => {
+  const top = [...products]
+    .filter((book) => book.category === item.key)
+    .sort((a, b) => b.sales - a.sales)[0]
+  return {
+    ...item,
+    cover: top?.cover,
+    count: products.filter((book) => book.category === item.key).length,
+  }
+})
 
-const bookImages = [
-  new URL('@/assets/images/book-1.png', import.meta.url).href,
-  new URL('@/assets/images/book-2.png', import.meta.url).href,
-  new URL('@/assets/images/book-3.png', import.meta.url).href,
-  new URL('@/assets/images/book-4.png', import.meta.url).href,
-  new URL('@/assets/images/book-5.png', import.meta.url).href,
-  new URL('@/assets/images/book-6.png', import.meta.url).href,
-  new URL('@/assets/images/book-7.png', import.meta.url).href,
-  new URL('@/assets/images/book-8.png', import.meta.url).href,
-  new URL('@/assets/images/book-9.png', import.meta.url).href,
-  new URL('@/assets/images/book-10.png', import.meta.url).href,
-]
+const goCategory = (key) => router.push({ path: '/selective', query: { category: key } })
 
-const hot_category_show = new URL('@/assets/images/home-hot-category-show.png', import.meta.url)
-  .href
-const phoneApp = new URL('@/assets/images/phone-app.png', import.meta.url).href
-const returnTop = new URL('@/assets/images/return-top.png', import.meta.url).href
+const goTop = () => window.scrollTo({ top: 0, behavior: 'smooth' })
 
-const scrollToTop = () => {
-  window.scrollTo({
-    top: 0,
-    behavior: 'smooth',
-  })
-}
-
-const search = () => {
-  // 实现搜索功能
-  console.log('搜索:', searchText.value)
-}
+const hotRanking = [...products].sort((a, b) => b.sales - a.sales).slice(0, 5)
 </script>
 
 <template>
   <div class="home-page">
-    <!-- 使用全局顶部导航栏 -->
-
-    <!-- ====== 首页搜索框 ====== -->
-    <div class="home-page-banner">
-      <form class="home-page-banner-search" @submit.prevent="search" autocomplete="off">
-        <input
-          type="text"
-          placeholder="书名/作者/出版社"
-          v-model="searchText"
-          @input="onInput"
-          @focus="onFocus"
-          @blur="onBlur"
-        />
-        <button type="submit">搜索</button>
-        <!-- ================== 神秘功能：搜索建议下拉 ================== -->
-        <ul v-if="showSuggestions" class="home-page-search-suggestion-list">
-          <li
-            v-for="(item, idx) in filteredSuggestions"
-            :key="idx"
-            @mousedown.prevent="selectSuggestion(item)"
-          >
-            {{ item }}
-          </li>
-        </ul>
-      </form>
-    </div>
-    <!-- ====== 主内容区：左侧分类+轮播图 ====== -->
-    <div class="home-page-main-content">
-      <div class="home-page-main-content-center">
-        <!-- 分类导航 -->
-        <div class="home-page-main-content-center-category-nav">
+    <div class="home-container">
+      <!-- 首屏：分类 + 轮播 + 促销栏 -->
+      <section class="home-hero">
+        <aside class="home-category-panel">
+          <h2>图书分类</h2>
           <ul>
-            <li v-for="(item, idx) in categories" :key="idx">
-              <router-link to="/selective">{{ item }}</router-link>
+            <li v-for="item in CATEGORIES.slice(1)" :key="item.key">
+              <button type="button" @click="goCategory(item.key)">
+                {{ item.label }}<span>›</span>
+              </button>
             </li>
           </ul>
-        </div>
-        <!-- 轮播图 -->
-        <div class="home-page-main-content-center-banner">
-          <el-carousel
-            :pause-on-hover="true"
-            indicator-position="outside"
-            motion-blur
-            :autoplay="false"
-            style="height: 100%"
-          >
-            <el-carousel-item v-for="(item, index) in carouselImages" :key="index">
-              <img :src="item" alt="" />
-            </el-carousel-item>
-          </el-carousel>
-        </div>
-      </div>
-    </div>
+        </aside>
 
-    <!--热门书单-->
-    <div class="home-page-hot-list">
-      <div class="home-page-hot-list-book">
-        <div class="home-page-hot-list-book-header">
-          <h2 class="home-page-hot-list-book-title">最新热门书单</h2>
-          <router-link to="/more" class="home-page-hot-list-book-more">查看更多</router-link>
-        </div>
-        <div class="home-page-hot-list-book-show">
-          <div class="home-page-hot-list-book-show-item" v-for="(img, n) in bookImages" :key="n">
-            <router-link to="/commodity-detail" style="text-decoration: none">
-              <img :src="img" alt="" />
-              <div class="home-page-hot-list-book-show-item-info">
-                <div class="home-page-hot-list-book-show-item-info-title">测试样例-书本</div>
-                <div class="home-page-hot-list-book-show-item-info-desc">测试样例-书本介绍</div>
-                <div class="home-page-hot-list-book-show-item-info-price">￥19.99</div>
-              </div>
-            </router-link>
+        <div class="home-banner">
+          <div
+            class="home-banner-slide"
+            :style="{ backgroundImage: `url(${currentBanner.image})` }"
+          >
+            <div class="home-banner-mask">
+              <h1>{{ currentBanner.title }}</h1>
+              <p>{{ currentBanner.desc }}</p>
+              <button type="button" class="home-banner-btn" @click="goBanner">立即抢购</button>
+            </div>
+            <div class="home-banner-dots">
+              <button
+                v-for="(banner, index) in banners"
+                :key="banner.title"
+                type="button"
+                :class="{ active: index === bannerIndex }"
+                @click="bannerIndex = index"
+              ></button>
+            </div>
           </div>
         </div>
-      </div>
+
+        <aside class="home-side-promo">
+          <div class="home-side-promo-card">
+            <h3>新人专享</h3>
+            <p>注册即领 20 元无门槛券</p>
+            <button type="button" @click="router.push('/login-sign')">立即领取</button>
+          </div>
+          <div class="home-side-promo-card alt">
+            <h3>热销榜单</h3>
+            <ol class="home-ranking">
+              <li v-for="(book, index) in hotRanking" :key="book.id">
+                <span class="home-ranking-num">{{ index + 1 }}</span>
+                <button
+                  type="button"
+                  @click="router.push({ path: '/commodity-detail', query: { id: book.id } })"
+                >
+                  {{ book.title }}
+                </button>
+              </li>
+            </ol>
+          </div>
+        </aside>
+      </section>
+
+      <!-- 服务承诺 -->
+      <section class="home-service-strip">
+        <div
+          v-for="item in ['正品保障', '满 100 减 20', '七天无理由退换', '次日达配送']"
+          :key="item"
+        >
+          <span class="home-service-icon">✓</span>{{ item }}
+        </div>
+      </section>
+
+      <!-- 限时特惠 -->
+      <section class="home-section">
+        <div class="home-section-head">
+          <div class="home-section-title">
+            <h2>限时特惠</h2>
+            <span class="home-section-sub">折扣好书，售完即止</span>
+          </div>
+          <div class="home-countdown">
+            <span>距结束</span>
+            <b>{{ countdown[0] }}</b
+            >:<b>{{ countdown[1] }}</b
+            >:<b>{{ countdown[2] }}</b>
+          </div>
+          <router-link to="/selective?sort=priceAsc" class="home-section-more"
+            >更多特惠 ›</router-link
+          >
+        </div>
+
+        <div class="home-grid">
+          <ProductCard v-for="book in flashProducts" :key="book.id" :product="book" />
+        </div>
+      </section>
+
+      <!-- 分类快捷入口 -->
+      <section class="home-section">
+        <div class="home-section-head">
+          <div class="home-section-title">
+            <h2>分类逛书</h2>
+            <span class="home-section-sub">按兴趣找到下一本</span>
+          </div>
+        </div>
+        <div class="home-category-grid">
+          <button
+            v-for="item in categoryEntries"
+            :key="item.key"
+            type="button"
+            class="home-category-card"
+            @click="goCategory(item.key)"
+          >
+            <img :src="item.cover" :alt="item.label" loading="lazy" />
+            <span class="home-category-name">{{ item.label }}</span>
+            <span class="home-category-count">{{ item.count }} 本</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- 猜你喜欢 -->
+      <section class="home-section">
+        <div class="home-section-head">
+          <div class="home-section-title">
+            <h2>猜你喜欢</h2>
+            <span class="home-section-sub">根据销量与评分推荐</span>
+          </div>
+          <router-link to="/selective" class="home-section-more">查看全部 ›</router-link>
+        </div>
+        <div class="home-grid">
+          <ProductCard v-for="book in recommendProducts" :key="book.id" :product="book" />
+        </div>
+      </section>
+
+      <!-- 分类速览 -->
+      <section class="home-section home-category-list-section">
+        <div class="home-section-head">
+          <div class="home-section-title">
+            <h2>全部类别</h2>
+            <span class="home-section-sub">共 {{ products.length }} 本在售图书</span>
+          </div>
+        </div>
+        <div class="home-chip-list">
+          <router-link
+            v-for="item in CATEGORIES"
+            :key="item.key"
+            :to="{ path: '/selective', query: item.key === 'all' ? {} : { category: item.key } }"
+            class="home-chip"
+          >
+            {{ item.label }}
+          </router-link>
+        </div>
+        <p class="home-category-note">
+          当前分类：
+          <span
+            >{{ CATEGORY_MAP.literature }}、{{ CATEGORY_MAP.tech }}、{{ CATEGORY_MAP.kids }} 等
+            {{ CATEGORIES.length - 1 }} 个类别，支持关键词、价格与标签组合筛选。</span
+          >
+        </p>
+      </section>
     </div>
 
-    <!--热门图书类别-->
-    <!--类别一-->
-    <div class="home-page-hot-category">
-      <div class="home-page-hot-category-title">
-        <div class="home-page-hot-category-title-main">科技</div>
-        <router-link to="/more" class="home-page-hot-category-title-link">查看更多</router-link>
-      </div>
-      <div class="home-page-hot-category-largedisplay">
-        <div class="home-page-hot-category-largedisplay-left">
-          <div class="home-page-hot-category-largedisplay-left-title">测试样例-书本标题</div>
-          <div class="home-page-hot-category-largedisplay-left-desc">测试样例-书本介绍</div>
-          <div class="home-page-hot-category-largedisplay-left-price">￥19.99</div>
-          <button class="home-page-hot-category-largedisplay-left-button">加入购物车</button>
-        </div>
-        <div class="home-page-hot-category-largedisplay-right">
-          <img :src="hot_category_show" alt="" />
-        </div>
-      </div>
-      <div class="home-page-hot-category-display">
-        <div
-          class="home-page-hot-category-display-item"
-          v-for="(img, n) in bookImages.slice(0, 4)"
-          :key="n"
-        >
-          <router-link to="/commoditydetail" style="text-decoration: none">
-            <img :src="img" alt="" />
-            <div class="home-page-hot-category-display-item-info">
-              <div class="home-page-hot-category-display-item-info-title">测试样例-书本</div>
-              <div class="home-page-hot-category-display-item-info-desc">测试样例-书本介绍</div>
-              <div class="home-page-hot-category-display-item-info-price">￥19.99</div>
-            </div>
-          </router-link>
-        </div>
-      </div>
-
-      <!--类别二-->
-      <div class="home-page-hot-category-title">
-        <div class="home-page-hot-category-title-main">名人传记</div>
-        <router-link to="/more" class="home-page-hot-category-title-link">查看更多</router-link>
-      </div>
-      <div class="home-page-hot-category-largedisplay">
-        <div class="home-page-hot-category-largedisplay-left">
-          <div class="home-page-hot-category-largedisplay-left-title">测试样例-书本标题</div>
-          <div class="home-page-hot-category-largedisplay-left-desc">测试样例-书本介绍</div>
-          <div class="home-page-hot-category-largedisplay-left-price">￥19.99</div>
-          <button class="home-page-hot-category-largedisplay-left-button">加入购物车</button>
-        </div>
-        <div class="home-page-hot-category-largedisplay-right">
-          <img :src="hot_category_show" alt="" />
-        </div>
-      </div>
-      <div class="home-page-hot-category-display">
-        <div
-          class="home-page-hot-category-display-item"
-          v-for="(img, n) in bookImages.slice(5, 9)"
-          :key="n"
-        >
-          <router-link to="/commoditydetail" style="text-decoration: none">
-            <img :src="img" alt="" />
-            <div class="home-page-hot-category-display-item-info">
-              <div class="home-page-hot-category-display-item-info-title">测试样例-书本</div>
-              <div class="home-page-hot-category-display-item-info-desc">测试样例-书本介绍</div>
-              <div class="home-page-hot-category-display-item-info-price">￥19.99</div>
-            </div>
-          </router-link>
-        </div>
-      </div>
-
-      <!--类别三-->
-      <div class="home-page-hot-category-title">
-        <div class="home-page-hot-category-title-main">小说</div>
-        <router-link to="/more" class="home-page-hot-category-title-link">查看更多</router-link>
-      </div>
-      <div class="home-page-hot-category-display">
-        <div
-          class="home-page-hot-category-display-item"
-          v-for="(img, n) in bookImages.slice(2, 6)"
-          :key="n"
-        >
-          <router-link to="/commoditydetail" style="text-decoration: none">
-            <img :src="img" alt="" />
-            <div class="home-page-hot-category-display-item-info">
-              <div class="home-page-hot-category-display-item-info-title">测试样例-书本</div>
-              <div class="home-page-hot-category-display-item-info-desc">测试样例-书本介绍</div>
-              <div class="home-page-hot-category-display-item-info-price">￥19.99</div>
-            </div>
-          </router-link>
-        </div>
-      </div>
-
-      <!--类别四-->
-      <div class="home-page-hot-category-title">
-        <div class="home-page-hot-category-title-main">少儿教育</div>
-        <router-link to="/more" class="home-page-hot-category-title-link">查看更多</router-link>
-      </div>
-      <div class="home-page-hot-category-display">
-        <div
-          class="home-page-hot-category-display-item"
-          v-for="(img, n) in bookImages.slice(6, 10)"
-          :key="n"
-        >
-          <router-link to="/commoditydetail" style="text-decoration: none">
-            <img :src="img" alt="" />
-            <div class="home-page-hot-category-display-item-info">
-              <div class="home-page-hot-category-display-item-info-title">测试样例-书本</div>
-              <div class="home-page-hot-category-display-item-info-desc">测试样例-书本介绍</div>
-              <div class="home-page-hot-category-display-item-info-price">￥19.99</div>
-            </div>
-          </router-link>
-        </div>
-      </div>
-    </div>
-
-    <div class="home-page-blank"></div>
-
-    <!-- ====== 右侧固定栏 ====== -->
-    <div class="home-page-fixed-bar">
-      <div class="home-page-fixed-bar-item">
-        <img :src="phoneApp" alt="" />
-        <div class="home-page-fixed-bar-item-text">
-          <router-link to="/download">下载App</router-link>
-        </div>
-      </div>
-      <div class="home-page-fixed-bar-item">
-        <img :src="returnTop" alt="" />
-        <div class="home-page-fixed-bar-item-text">
-          <a href="#" @click.prevent="scrollToTop">返回顶部</a>
-        </div>
-      </div>
-    </div>
-    <!-- ====== 使用全局页脚 -->
+    <button
+      type="button"
+      class="home-back-top"
+      title="返回顶部"
+      aria-label="返回顶部"
+      @click="goTop"
+    >
+      ↑
+    </button>
   </div>
 </template>
 
 <style lang="scss" scoped>
-* {
-  margin: 0;
-  padding: 0;
-  box-sizing: border-box;
-  text-decoration: none;
-  list-style: none;
-}
-
 .home-page {
-  width: 98vw;
-  margin: 0;
-  padding: 0;
-  background: #f7f7f7;
-  overflow-x: hidden;
-  /* 防止多余滚动条 */
+  background: var(--page-bg);
+  padding-bottom: 40px;
 }
 
-.home-page-banner {
-  position: relative;
-  .home-page-banner-search {
-    width: 100%;
-    background: #f7f7f7;
-    padding: 30px 20px 10px 0;
-    display: flex;
-    justify-content: center;
-    position: relative;
-    input {
-      width: 700px;
-      height: 48px;
-      border-radius: 10px 0 0 10px;
-      border: 1px solid #e0e0e0;
-      outline: none;
-      font-size: 18px;
-      font-weight: 550;
-      padding-left: 20px;
-      color: #444;
-      background: #fafafa;
-    }
-    button {
-      width: 100px;
-      height: 48px;
-      border-radius: 0 10px 10px 0;
-      background: #222;
-      border: none;
-      color: #fff;
-      font-size: 18px;
-      font-weight: 550;
-      cursor: pointer;
-      transition: background 0.2s;
-      &:hover {
-        background: #ff9800;
-      }
-    }
-    /* ================== 神秘功能：搜索建议下拉样式 ================== */
-    .home-page-search-suggestion-list {
-      position: absolute;
-      left: 23%;
-      top: 80px;
-      width: 700px;
-      background: #fff;
-      border-top: none;
-      z-index: 10;
-      max-height: 300px;
-      overflow-y: auto;
-      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
-      li {
-        padding: 8px 16px;
-        cursor: pointer;
-        color: #222;
-        font-size: 16px;
-        font-weight: 550;
-        &:hover {
-          background: #f7f7f7;
-          color: #ff9800;
-        }
-      }
-    }
-  }
-}
-
-.home-page-main-content {
-  width: 100%;
+.home-container {
+  width: min(1200px, 94vw);
   margin: 0 auto;
   display: flex;
-  justify-content: center;
-  box-sizing: border-box;
-  .home-page-main-content-center {
-    display: flex;
-    flex-direction: row;
-    width: 100%;
-
-    height: 500px;
-    background: white;
-    margin: 20px auto;
-    .home-page-main-content-center-category-nav {
-      width: 110px;
-      background: #222;
-      display: flex;
-      flex-direction: column;
-      justify-content: center;
-      padding: 10px 0;
-      cursor: pointer;
-      a {
-        height: 48px;
-        line-height: 48px;
-        padding-left: 18px;
-        font-size: 17px;
-        font-weight: 550;
-        transition: background 0.2s;
-        cursor: pointer;
-        color: #fff;
-      }
-      li:hover {
-        background: #ff9800;
-      }
-    }
-    .home-page-main-content-center-banner {
-      width: 100%;
-      height: 100%;
-      :deep(.el-carousel__container) {
-        height: 100%;
-      }
-      img {
-        width: 100%;
-        height: 100%;
-        object-fit: cover;
-        display: block;
-      }
-    }
-  }
-}
-
-.home-page-hot-list {
-  width: 100%;
-  max-width: 1200px;
-  margin: 20px auto;
-  display: flex;
-  justify-content: center;
-  .home-page-hot-list-book {
-    max-width: 1200px;
-    width: 100%;
-    margin: 0 auto 18px auto;
-    .home-page-hot-list-book-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 18px;
-    }
-    .home-page-hot-list-book-title {
-      font-size: 24px;
-      font-weight: 600;
-      color: #222;
-    }
-    .home-page-hot-list-book-more {
-      font-size: 15px;
-      color: #222;
-      background: #f7f7f7;
-      font-weight: 550;
-      margin-left: 24px;
-      transition: color 0.2s;
-      &:hover {
-        color: #ff9800;
-      }
-    }
-    .home-page-hot-list-book-show {
-      width: 100%;
-      display: flex;
-      flex-wrap: wrap;
-      gap: 24px 18px;
-      justify-content: flex-start;
-      justify-content: space-between;
-      .home-page-hot-list-book-show-item {
-        width: 225px;
-        height: 320px;
-        border-radius: 12px;
-        margin-bottom: 10px;
-        transition: all 0.3s linear;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: flex-start;
-        cursor: pointer;
-        background: #fff;
-        &:hover {
-          transform: translateY(-1px) scale(1);
-          box-shadow: 0 8px 24px rgba(0, 0, 0, 0.13);
-          background: #fff;
-        }
-        img {
-          width: 150px;
-          height: 180px;
-          object-fit: cover;
-          border-radius: 8px;
-          margin-top: 15px;
-          background: #fff;
-          &:hover {
-            background: #fff;
-          }
-        }
-        .home-page-hot-list-book-show-item-info {
-          width: 100%;
-          padding: 10px 0 0 0;
-          display: flex;
-          flex-direction: column;
-          align-items: flex-start;
-          .home-page-hot-list-book-show-item-info-title {
-            font-size: 18px;
-            font-weight: 550;
-            color: #222;
-          }
-          .home-page-hot-list-book-show-item-info-desc {
-            font-size: 14px;
-            font-weight: 500;
-            color: #888;
-            margin-bottom: 25px;
-          }
-          .home-page-hot-list-book-show-item-info-price {
-            font-size: 14px;
-            font-weight: bold;
-            color: #222;
-          }
-        }
-      }
-    }
-  }
-}
-
-.home-page-hot-category {
-  width: 100%;
-  max-width: 1200px;
-  margin: 0px auto;
-  display: flex;
-  justify-content: center;
   flex-direction: column;
-  .home-page-hot-category-title {
-    margin-top: 50px;
-    display: flex;
-    justify-content: space-between;
-    .home-page-hot-category-title-main {
-      font-size: 24px;
-      font-weight: 600;
-      color: #222;
-    }
-    .home-page-hot-category-title-link {
-      font-size: 15px;
-      color: #222;
-      background: #f7f7f7;
-      font-weight: 550;
-      margin-left: 24px;
-      transition: color 0.2s;
-      &:hover {
-        color: #ff9800;
-      }
-    }
-  }
-  .home-page-hot-category-largedisplay {
-    cursor: pointer;
-    margin-top: 20px;
-    width: 100%;
-    height: 400px;
-    background: #fff;
-    border-radius: 20px;
-    display: flex;
-    .home-page-hot-category-largedisplay-left {
-      padding: 80px;
-      .home-page-hot-category-largedisplay-left-title {
-        font-size: 40px;
-        font-family: 'Courier New', Courier, monospace;
-      }
-      .home-page-hot-category-largedisplay-left-desc {
-        font-size: 25px;
-        color: #888;
-      }
-      .home-page-hot-category-largedisplay-left-price {
-        margin-top: 100px;
-        font-size: 20px;
-        font-weight: 550;
-      }
-      .home-page-hot-category-largedisplay-left-button {
-        margin-top: 20px;
-        width: 150px;
-        height: 40px;
-        background: #222;
-        color: #fff;
-        font-size: 20px;
-        border-radius: 20px;
-        border: #222;
-        font-family: 'Courier New', Courier, monospace;
-        font-weight: 550;
-        &:hover {
-          background: #ff9800;
-          transition: background 0.2s;
-          cursor: pointer;
-        }
-      }
-    }
-    .home-page-hot-category-largedisplay-right {
-      margin: 30px auto;
-      img {
-        width: 350px;
-        height: 350px;
-      }
-    }
-    &:hover {
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.13);
-      transition: 0.3s;
-      background: #fff;
-    }
-  }
-  .home-page-hot-category-display {
-    display: flex;
-    margin-top: 20px;
-    width: 100%;
-    height: 400px;
-    justify-content: space-between;
-    .home-page-hot-category-display-item {
-      cursor: pointer;
-      width: 285px;
-      height: 400px;
-      background: #fff;
-      border-radius: 15px;
-      img {
-        width: 180px;
-        height: 300;
-        margin: 20px 50px 0 50px;
-      }
-      &:hover {
-        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.13);
-        transition: 0.3s;
-        background: #fff;
-      }
-      .home-page-hot-category-display-item-info {
-        margin: 10px 0 0 30px;
+  gap: 20px;
+  padding-top: 16px;
+}
 
-        .home-page-hot-category-display-item-info-title {
-          font-size: 18px;
-          font-weight: 550;
-          color: #222;
-        }
-        .home-page-hot-category-display-item-info-desc {
-          font-size: 14px;
-          font-weight: 500;
-          color: #888;
-          margin-bottom: 25px;
-        }
-        .home-page-hot-category-display-item-info-price {
-          font-size: 14px;
-          font-weight: bold;
-          color: #222;
-        }
-      }
+.home-hero {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr) 260px;
+  gap: 12px;
+  min-height: 340px;
+}
+
+.home-category-panel {
+  background: #fff;
+  border-radius: var(--radius);
+  padding: 14px 0;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04);
+
+  h2 {
+    font-size: 15px;
+    color: #333;
+    padding: 0 18px 10px;
+    border-bottom: 1px solid #f3f3f3;
+    margin-bottom: 6px;
+  }
+
+  button {
+    width: 100%;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border: none;
+    background: none;
+    padding: 9px 18px;
+    font-size: 14px;
+    color: #555;
+    cursor: pointer;
+
+    span {
+      color: #ccc;
+    }
+
+    &:hover {
+      background: var(--brand-light);
+      color: var(--brand);
     }
   }
 }
 
-.home-page-fixed-bar {
-  width: 80px;
-  min-height: 150px;
-  position: fixed;
-  right: 20px;
-  top: 450px;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.13);
-  background: #fff;
-  border-radius: 16px;
-  text-align: center;
-  z-index: 100;
-  padding: 10px 0;
+.home-banner-slide {
+  position: relative;
+  height: 100%;
+  border-radius: var(--radius);
+  background-size: cover;
+  background-position: center;
+  overflow: hidden;
+  transition: background-image 0.4s;
+}
+
+.home-banner-mask {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    100deg,
+    rgba(0, 0, 0, 0.62) 0%,
+    rgba(0, 0, 0, 0.18) 60%,
+    rgba(0, 0, 0, 0.05)
+  );
+  color: #fff;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 12px;
+  padding: 0 6%;
+
+  h1 {
+    font-size: clamp(20px, 2.4vw, 30px);
+    max-width: 420px;
+  }
+
+  p {
+    font-size: 14px;
+    opacity: 0.9;
+  }
+}
+
+.home-banner-btn {
+  align-self: flex-start;
+  border: none;
+  background: var(--brand);
+  color: #fff;
+  padding: 11px 26px;
+  border-radius: 22px;
+  font-size: 15px;
+  cursor: pointer;
+
+  &:hover {
+    background: #ff7000;
+  }
+}
+
+.home-banner-dots {
+  position: absolute;
+  bottom: 16px;
+  left: 6%;
+  display: flex;
+  gap: 8px;
+
+  button {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    border: none;
+    background: rgba(255, 255, 255, 0.5);
+    cursor: pointer;
+
+    &.active {
+      width: 22px;
+      border-radius: 6px;
+      background: #fff;
+    }
+  }
+}
+
+.home-side-promo {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  .home-page-fixed-bar-item {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    margin-bottom: 10px;
-    img {
-      width: 36px;
-      height: 36px;
+}
+
+.home-side-promo-card {
+  background: linear-gradient(135deg, #ff7a18, #ff3d00);
+  color: #fff;
+  border-radius: var(--radius);
+  padding: 18px;
+
+  h3 {
+    font-size: 17px;
+  }
+
+  p {
+    font-size: 13px;
+    opacity: 0.9;
+    margin: 6px 0 12px;
+  }
+
+  button {
+    border: none;
+    background: #fff;
+    color: #ff3d00;
+    font-size: 13px;
+    padding: 7px 16px;
+    border-radius: 16px;
+    cursor: pointer;
+  }
+
+  &.alt {
+    flex: 1;
+    background: #fff;
+    color: var(--text-main);
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04);
+
+    h3 {
+      font-size: 15px;
+      color: #333;
       margin-bottom: 10px;
-    }
-    .home-page-fixed-bar-item-text {
-      a {
-        text-decoration: none;
-        color: #222;
-        font-size: 17px;
-        font-weight: 550;
-        line-height: 18px;
-        word-break: keep-all;
-        font-family: 'Courier New', Courier, monospace;
-        &:hover {
-          color: #ff9800;
-          background: #fff;
-        }
-      }
     }
   }
 }
 
-.el-carousel__container {
-  height: 400px;
-  opacity: 0.75;
-  margin: 0;
-  text-align: center;
+.home-ranking {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+
+  li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+  }
+
+  button {
+    border: none;
+    background: none;
+    color: #555;
+    font-size: 13px;
+    text-align: left;
+    cursor: pointer;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+
+    &:hover {
+      color: var(--brand);
+    }
+  }
 }
 
-.el-carousel__item:nth-child(2n) {
-  background-color: #99a9bf;
+.home-ranking-num {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  border-radius: 4px;
+  background: #f5f5f5;
+  color: #999;
+  font-size: 11px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  li:nth-child(-n + 3) & {
+    background: var(--brand);
+    color: #fff;
+  }
 }
 
-.el-carousel__item:nth-child(2n + 1) {
-  background-color: #d3dce6;
+.home-service-strip {
+  background: #fff;
+  border-radius: var(--radius);
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  padding: 16px 0;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04);
+
+  div {
+    text-align: center;
+    font-size: 14px;
+    color: #444;
+    border-right: 1px solid #f2f2f2;
+
+    &:last-child {
+      border-right: none;
+    }
+  }
 }
 
-.el-carousel__item img {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  display: block;
+.home-service-icon {
+  color: var(--brand);
+  font-weight: 700;
+  margin-right: 6px;
+}
+
+.home-section {
+  background: #fff;
+  border-radius: var(--radius);
+  padding: 20px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04);
+}
+
+.home-section-head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.home-section-title {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+
+  h2 {
+    font-size: 20px;
+    color: #222;
+  }
+}
+
+.home-section-sub {
+  font-size: 12px;
+  color: #999;
+}
+
+.home-section-more {
+  margin-left: auto;
+  font-size: 13px;
+  color: #999;
+  text-decoration: none;
+
+  &:hover {
+    color: var(--brand);
+  }
+}
+
+.home-countdown {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  color: #666;
+
+  b {
+    background: #222;
+    color: #fff;
+    border-radius: 3px;
+    padding: 2px 6px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+}
+
+.home-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.home-category-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.home-category-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid #f2f2f2;
+  border-radius: 8px;
+  padding: 12px 8px;
+  background: #fff;
+  cursor: pointer;
+  transition:
+    border-color 0.2s,
+    transform 0.2s;
+
+  img {
+    width: 54px;
+    height: 54px;
+    object-fit: contain;
+  }
+
+  &:hover {
+    border-color: #ffd6c2;
+    transform: translateY(-3px);
+  }
+}
+
+.home-category-name {
+  font-size: 13px;
+  color: #333;
+}
+
+.home-category-count {
+  font-size: 11px;
+  color: #aaa;
+}
+
+.home-chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.home-chip {
+  font-size: 13px;
+  color: #555;
+  text-decoration: none;
+  border: 1px solid #eee;
+  border-radius: 16px;
+  padding: 6px 16px;
+
+  &:hover {
+    border-color: var(--brand);
+    color: var(--brand);
+    background: var(--brand-light);
+  }
+}
+
+.home-category-note {
+  margin-top: 14px;
+  font-size: 12px;
+  color: #999;
+  line-height: 1.8;
+
+  span {
+    color: #777;
+  }
+}
+
+.home-back-top {
+  position: fixed;
+  right: 24px;
+  bottom: 32px;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  border: 1px solid #eee;
+  background: #fff;
+  color: #666;
+  font-size: 12px;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.1);
+  font-size: 18px;
+  line-height: 1;
+  font-size: 18px;
+  line-height: 1;
+
+  &:hover {
+    color: var(--brand);
+    border-color: var(--brand);
+  }
+}
+
+@media (max-width: 1100px) {
+  .home-hero {
+    grid-template-columns: 180px minmax(0, 1fr);
+  }
+
+  .home-side-promo {
+    display: none;
+  }
+
+  .home-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .home-category-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 900px) {
+  .home-hero {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .home-category-panel {
+    display: none;
+  }
+
+  .home-banner-slide {
+    min-height: 180px;
+  }
+
+  .home-service-strip {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 12px 0;
+
+    div:nth-child(2) {
+      border-right: none;
+    }
+  }
+
+  .home-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .home-section {
+    padding: 16px;
+  }
+
+  .home-section-title h2 {
+    font-size: 17px;
+  }
+
+  .home-category-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .home-back-top {
+    right: 14px;
+    bottom: 18px;
+    width: 40px;
+    height: 40px;
+  }
 }
 </style>

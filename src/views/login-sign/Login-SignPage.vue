@@ -1,13 +1,14 @@
 <script setup>
 import { ref, reactive } from 'vue'
 import { useRouter } from 'vue-router'
+import { alipayLogin, qqLogin, wechatLogin } from '@/assets/images'
 
 const router = useRouter()
 const activeTab = ref('login')
 
-const qqloginImage = new URL('@/assets/images/qq-login.png', import.meta.url).href
-const vxloginImage = new URL('@/assets/images/vx-login.png', import.meta.url).href
-const zfbloginImage = new URL('@/assets/images/zfb-login.png', import.meta.url).href
+const qqloginImage = qqLogin
+const vxloginImage = wechatLogin
+const zfbloginImage = alipayLogin
 
 // 登录表单数据
 const loginForm = reactive({
@@ -49,8 +50,8 @@ const handleRegister = async () => {
   try {
     // 这里添加注册逻辑
     console.log('注册表单数据：', registerForm)
-    // 注册成功后跳转
-    await router.push('/login')
+    // 注册成功后回到登录/注册页（原路由 /login 不存在，会导航失败）
+    await router.push('/login-sign')
   } catch (error) {
     console.error('注册失败：', error)
   }
